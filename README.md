@@ -30,9 +30,10 @@ In Terminal, in this folder:
   else).
 - If the Xcode Command Line Tools are missing, it starts their installer: run `./build.sh` again when it's done.
 
-The app is `build/Schedule I.app`. It keeps up with the game: when you open it after Steam updated the game, it
-rebuilds itself first (a minute or two, as only what changed is redone), then starts the game. It uses this folder
-for that, so keep it. After updating this repository, run `./build.sh` again.
+The app is `build/Schedule I.app`; you can move it, e.g. to Applications. It keeps up with the game: when you open it
+after Steam updated the game, it rebuilds itself first (a minute or two, as only what changed is redone), then starts
+the game. It uses this folder for that, so keep it. After updating this repository, run `./build.sh` again: it updates
+the app where you moved it.
 
 If the game or this folder is on an external drive (or in Documents, Desktop or Downloads), macOS asks during such an
 update whether Schedule I may access its files: allow it, the rebuild needs them.
@@ -40,7 +41,7 @@ update whether Schedule I may access its files: allow it, the rebuild needs them
 ## Play
 
 1. Start Steam, logged in to the account that owns the game.
-2. Open `build/Schedule I.app`.
+2. Open `build/Schedule I.app` (or wherever you moved it).
 
 **Saves** are in `~/Library/Application Support/com.TVGS.ScheduleI/Saves`; Steam Cloud doesn't sync them. To
 continue a Windows save, copy its folder from `%USERPROFILE%\AppData\LocalLow\TVGS\Schedule I\Saves` on the PC.
@@ -90,6 +91,8 @@ defaults delete com.TVGS.ScheduleI MacPortRenderScale              # back to ful
   leaves the old app working. Builds of the same folder wait for each other.
 - The game files that haven't changed since the old app was built are cloned from it (instant, and no extra space on
   APFS) instead of copied again from the game folder, which may be on a slower drive. `--force` copies them all.
+- Without `--out`, the build updates `build/Schedule I.app`, or if it's not there, the app built from this folder that
+  LaunchServices knows of, wherever it was moved to. It doesn't replace an app that is open.
 - `./build.sh --help` lists the options: `--game`, `--out`, `--development`, `--no-burst`, `--force`, `--bench`.
 - Conversion logs are in `work/patched/`.
 - Only the port's source is tracked. `deps/`, `build/` and `work/` are generated, apart from the project files in

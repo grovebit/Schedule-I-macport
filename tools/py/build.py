@@ -9,7 +9,7 @@ Steps, each skipped when up to date (after a game update only the affected work 
   assemblies  the C# helpers, Steamworks.NET and Input System rebuilt for macOS (with the MonoScript tables of the
               game's copies), Assembly-CSharp IL patch -> work/managed
   icon        app icon from Schedule I.exe -> work/icon
-  app         assemble_app.py -> build/Schedule I.app
+  app         assemble_app.py -> build/Schedule I.app, or the app built from here where it was moved to
 
 The app's launcher (tools/launcher) runs this again when the game folder changed since the build (a Steam update).
 """
@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import platform
+import plistlib
 import re
 import shlex
 import shutil
@@ -707,8 +708,66 @@ def app_inputs(game, args, game_list, update):
     return h.hexdigest()
 
 
+# The apps LaunchServices knows with the app's bundle id (assemble_app.py): those that were opened or put in an
+# Applications folder, wherever they are now
+FIND_APPS = '''ObjC.import("AppKit");
+var urls = $.NSWorkspace.sharedWorkspace.URLsForApplicationsWithBundleIdentifier("com.TVGS.ScheduleI"), paths = [];
+for (var i = 0; i < urls.count; i++) paths.push(urls.objectAtIndex(i).path.js);
+paths.join("\\n")'''
+
+
+def moved_apps():
+    """The apps built from this folder (their MacPortUpdate names it) that LaunchServices knows, apart from those in
+    hidden folders (the Trash, a build's temporary copies)."""
+    try:
+        found = subprocess.run(['osascript', '-l', 'JavaScript', '-e', FIND_APPS], capture_output=True, text=True,
+                               timeout=30).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+    apps = {}
+    for app in found:
+        if not os.path.isabs(app) or any(part.startswith('.') for part in app.split(os.sep)):
+            continue
+        try:
+            with open(os.path.join(app, 'Contents', 'Info.plist'), 'rb') as f:
+                update = plistlib.load(f).get('MacPortUpdate')
+            repository = update.get('Repository') if isinstance(update, dict) else None
+            if isinstance(repository, str) and os.path.samefile(repository, ROOT):
+                st = os.stat(app)
+                apps.setdefault((st.st_dev, st.st_ino), app)
+        except (OSError, ValueError, AttributeError):  # gone since, or not an app built by this port
+            pass
+    return sorted(apps.values())
+
+
+def default_app(bench):
+    """build/Schedule I.app, or if it isn't there, the app built from this folder where it was moved to (e.g.
+    /Applications), so that it is updated there instead of another one being built."""
+    app = os.path.join(paths.BUILD, 'Schedule I Bench.app' if bench else 'Schedule I.app')
+    if bench or os.path.exists(app):
+        return app
+    moved = moved_apps()
+    if len(moved) > 1:
+        raise BuildError('the app built from this folder is in several places; to update one, name it with --out:\n  '
+                         + '\n  '.join(moved))
+    if moved:
+        print('    the app built from this folder was moved to ' + os.path.dirname(moved[0]))
+        return moved[0]
+    return app
+
+
+def running_from(app):
+    """Whether a process was started from the app (its executable is in it), apart from this build's parent: the
+    app's launcher, when it is the one updating the app."""
+    ps = subprocess.run(['ps', '-axww', '-o', 'pid=,comm='], capture_output=True, text=True).stdout
+    for pid, _, exe in (line.strip().partition(' ') for line in ps.splitlines()):
+        if exe.lstrip().startswith(app + os.sep) and int(pid) != os.getppid():
+            return True
+    return False
+
+
 def assemble(game, args):
-    app = os.path.realpath(args.out or os.path.join(paths.BUILD, 'Schedule I Bench.app' if args.bench else 'Schedule I.app'))
+    app = os.path.realpath(args.out or default_app(args.bench))
     stamp = os.path.join(WORK, 'app-stamps', hashlib.sha1(app.encode()).hexdigest()[:16])
     game_list = game_files(game)
     # What the app's launcher needs to rebuild it (./build.sh --game Game --out <app>) when the game folder no longer
@@ -721,6 +780,8 @@ def assemble(game, args):
     if not args.force and read_text(stamp) == fingerprint and os.path.exists(os.path.join(app, 'Contents', 'Info.plist')):
         print('    up to date: ' + app)
         return
+    if running_from(app):  # replacing its files under it could crash the game
+        raise BuildError('Schedule I is open (%s): quit it, then run ./build.sh again' % app)
     if os.path.exists(stamp):
         os.remove(stamp)
     listing = os.path.join(WORK, 'game-files.txt')
@@ -740,7 +801,8 @@ def main():
                                  'Schedule I (Steam branch "alternate"). Downloads everything else into deps/.')
     ap.add_argument('--game', help='the game folder (contains "Schedule I_Data"); by default the one of the last build, '
                     'one found in your Steam libraries, or you are asked to locate it')
-    ap.add_argument('--out', help='app to build (default: build/Schedule I.app)')
+    ap.add_argument('--out', help='app to build (default: build/Schedule I.app, or where the app built from this '
+                    'folder was moved to)')
     ap.add_argument('--bench', action='store_true', help='build the benchmark app (see tools/py/bench.py)')
     ap.add_argument('--development', action='store_true', help="use Unity's development player (more logging)")
     ap.add_argument('--no-burst', action='store_true', help='skip the Burst AOT compile (Burst jobs then run as managed code)')
