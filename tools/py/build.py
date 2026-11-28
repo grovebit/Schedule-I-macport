@@ -727,7 +727,7 @@ def assemble(game, args):
     write_text(listing, game_list)
     cmd = [sys.executable, '-I', tool('assemble_app.py'), '--game', game, '--out', app, '--game-files', listing]
     cmd += [flag for flag, on in (('--bench', args.bench), ('--development', args.development),
-                                  ('--no-burst', args.no_burst)) if on]
+                                  ('--no-burst', args.no_burst), ('--force', args.force)) if on]
     if update:
         cmd += ['--update', json.dumps(update)]
     run(cmd)
@@ -745,7 +745,7 @@ def main():
     ap.add_argument('--development', action='store_true', help="use Unity's development player (more logging)")
     ap.add_argument('--no-burst', action='store_true', help='skip the Burst AOT compile (Burst jobs then run as managed code)')
     ap.add_argument('--force', action='store_true', help='convert the game data and assemble the app again even if '
-                    'they are up to date')
+                    "they are up to date (copying all the game files, none from the app it replaces)")
     ap.add_argument('--skip-version-check', action='store_true',
                     help="build even if the game's Unity/package versions differ from the pinned ones")
     args = ap.parse_args()

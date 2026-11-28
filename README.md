@@ -88,6 +88,8 @@ defaults delete com.TVGS.ScheduleI MacPortRenderScale              # back to ful
   compiler accepted, so after a game update only new shaders are compiled.
 - The app is assembled next to the old one and only replaces it when complete, so a build that fails or is stopped
   leaves the old app working. Builds of the same folder wait for each other.
+- The game files that haven't changed since the old app was built are cloned from it (instant, and no extra space on
+  APFS) instead of copied again from the game folder, which may be on a slower drive. `--force` copies them all.
 - `./build.sh --help` lists the options: `--game`, `--out`, `--development`, `--no-burst`, `--force`, `--bench`.
 - Conversion logs are in `work/patched/`.
 - Only the port's source is tracked. `deps/`, `build/` and `work/` are generated, apart from the project files in

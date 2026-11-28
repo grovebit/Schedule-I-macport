@@ -60,7 +60,8 @@ def clone(src, dst):
     shutil.copy2(src, dst)
 
 
-def clone_tree(src, dst, skip=()):
+def clone_tree(src, dst, skip=(), reuse=None):
+    """reuse: {path relative to src: an identical copy of the file, cloned instead}"""
     for root, dirs, files in os.walk(src):
         rel = os.path.relpath(root, src)
         if any(rel == s or rel.startswith(s + os.sep) for s in skip):
@@ -71,7 +72,30 @@ def clone_tree(src, dst, skip=()):
             r = os.path.normpath(os.path.join(rel, f))
             if r in skip:
                 continue
-            clone(os.path.join(root, f), os.path.join(dst, r))
+            clone((reuse or {}).get(r, os.path.join(root, f)), os.path.join(dst, r))
+
+
+def unchanged_game_files(previous, data_src):
+    """{path in the data folder: the previous app's copy} for the game files that haven't changed since the previous
+    app was built (same size and date as in its MacPortGameFiles.txt). Cloned from the previous app, next to the new
+    one, these take no time and no space for a second copy, whereas the game folder may be on another drive: copying
+    its 6 GB from a USB SSD made an update 25 s longer and needed 6 GB of free space until the old app was removed."""
+    try:
+        with open(os.path.join(previous, 'Contents/Resources/MacPortGameFiles.txt')) as f:
+            listed = f.read().splitlines()
+    except OSError:  # no previous app
+        return {}
+    reuse = {}
+    for line in listed:
+        try:
+            size, mtime, rel = line.split(' ', 2)
+            copy = os.path.join(previous, 'Contents/Resources/Data', rel)
+            st = os.stat(os.path.join(data_src, rel))
+            if (st.st_size, st.st_mtime_ns) == (int(size), int(mtime)) and os.path.getsize(copy) == st.st_size:
+                reuse[rel] = copy
+        except (ValueError, OSError):
+            pass
+    return reuse
 
 
 def read_ahead(root):
@@ -151,7 +175,8 @@ def game_version(game):
     return '1.0'
 
 
-def build_app(app, args):
+def build_app(app, args, previous):
+    """previous: the app this one replaces, or None"""
     bundle_id = BUNDLE_ID + ('.bench' if args.bench else '')
     contents = os.path.join(app, 'Contents')
     exe_name = 'Schedule I'
@@ -169,10 +194,15 @@ def build_app(app, args):
     # --- Mono config
     clone_tree(os.path.join(MODULE, 'MonoBleedingEdge/etc'), os.path.join(contents, 'MonoBleedingEdge/etc'))
 
-    # --- game data
+    # --- game data: the files the app has as they are (from the previous app if they haven't changed since), the
+    # converted ones, and the manifests register_startup() extends
     data_src = os.path.join(args.game, DATA_NAME)
     data_dst = os.path.join(contents, 'Resources/Data')
-    clone_tree(data_src, data_dst, skip=('Plugins', 'Managed') + tuple(PATCHED_FILES))
+    manifests = ('ScriptingAssemblies.json', 'RuntimeInitializeOnLoads.json')
+    clone_tree(data_src, data_dst, skip=('Plugins', 'Managed', 'Resources/unity default resources') + manifests +
+               tuple(PATCHED_FILES), reuse=unchanged_game_files(previous, data_src) if previous else None)
+    for rel in manifests:
+        clone(os.path.join(data_src, rel), os.path.join(data_dst, rel))
     for rel in PATCHED_FILES:
         src = os.path.join(PATCHED, rel)
         if not os.path.exists(src):
@@ -282,6 +312,8 @@ def main():
                     'changes (from build.py)')
     ap.add_argument('--game-files', metavar='FILE', help="the game's data files as listed by build.py, which the "
                     'launcher compares the game folder with')
+    ap.add_argument('--force', action='store_true', help="copy all the game files from the game folder, none from the "
+                    'app being replaced')
     args = ap.parse_args()
     if not args.game:
         ap.error('--game is required (no previous build.sh run)')
@@ -296,7 +328,7 @@ def main():
             shutil.rmtree(d)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # (how build.py stops it) so that it cleans up
     try:
-        build_app(new, args)
+        build_app(new, args, None if args.force or not os.path.isdir(app) else app)
     except BaseException:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
